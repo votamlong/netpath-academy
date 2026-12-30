@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import {
+  Box,
   Building2,
   Cable,
   CheckCircle2,
   Coffee,
   Cpu,
+  ListChecks,
   Monitor,
   Play,
   Router,
@@ -13,6 +15,7 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import { Topology3DCanvas } from './Topology3DCanvas';
 import {
   TOPOLOGY_SCENARIOS,
   getDefaultChoices,
@@ -36,6 +39,7 @@ export default function NetworkDesignLab({ onLabComplete }: { onLabComplete?: ()
 
   const [choices, setChoices] = useState<TopologyChoices>(() => getDefaultChoices(TOPOLOGY_SCENARIOS[0]));
   const [result, setResult] = useState<TopologyGradeResult | null>(null);
+  const [viewMode, setViewMode] = useState<'3d' | 'cards'>('3d');
 
   const handleSelectScenario = (id: ScenarioId) => {
     const target = TOPOLOGY_SCENARIOS.find((s) => s.id === id) || TOPOLOGY_SCENARIOS[0];
@@ -96,9 +100,35 @@ export default function NetworkDesignLab({ onLabComplete }: { onLabComplete?: ()
             <strong>Chấm điểm Thiết kế</strong>.
           </p>
         </div>
-        <span className="px-3 py-1 rounded-full text-xs font-semibold bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/30">
-          Auto-Grader Kiến trúc Mạng
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('3d')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                viewMode === '3d'
+                  ? 'bg-sky-500 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Box className="w-3.5 h-3.5" /> Mô hình 3D Kéo thả
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                viewMode === 'cards'
+                  ? 'bg-sky-500 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <ListChecks className="w-3.5 h-3.5" /> Dạng Bảng 4 Bước
+            </button>
+          </div>
+          <span className="px-3 py-1 rounded-full text-xs font-semibold bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/30">
+            Auto-Grader 3D
+          </span>
+        </div>
       </div>
 
       {/* Scenario Switcher */}
@@ -129,8 +159,18 @@ export default function NetworkDesignLab({ onLabComplete }: { onLabComplete?: ()
         })}
       </div>
 
-      {/* Scenario Brief + Visual Topology Diagram */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 p-4 sm:p-5 space-y-4">
+      {/* 3D Interactive Drag & Drop View OR 4-Step Cards View */}
+      {viewMode === '3d' ? (
+        <Topology3DCanvas
+          scenario={scenario}
+          choices={choices}
+          result={result}
+          onDropChoice={handlePickOption}
+        />
+      ) : (
+        <>
+          {/* Scenario Brief + Visual Topology Diagram */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-slate-100 p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-xs font-semibold text-cyan-400 uppercase tracking-wider">{scenario.scaleLabel}</div>
@@ -271,6 +311,8 @@ export default function NetworkDesignLab({ onLabComplete }: { onLabComplete?: ()
           );
         })}
       </div>
+        </>
+      )}
 
       {/* Action Buttons */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
