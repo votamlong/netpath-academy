@@ -8,6 +8,7 @@ import {
   Cpu,
   ListChecks,
   Monitor,
+  Network,
   Play,
   Router,
   School,
@@ -16,6 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Topology3DCanvas } from './Topology3DCanvas';
+import { PacketTracerCanvas } from './PacketTracerCanvas';
 import {
   TOPOLOGY_SCENARIOS,
   getDefaultChoices,
@@ -39,7 +41,7 @@ export default function NetworkDesignLab({ onLabComplete }: { onLabComplete?: ()
 
   const [choices, setChoices] = useState<TopologyChoices>(() => getDefaultChoices(TOPOLOGY_SCENARIOS[0]));
   const [result, setResult] = useState<TopologyGradeResult | null>(null);
-  const [viewMode, setViewMode] = useState<'3d' | 'cards'>('3d');
+  const [viewMode, setViewMode] = useState<'3d' | 'pt' | 'cards'>('3d');
 
   const handleSelectScenario = (id: ScenarioId) => {
     const target = TOPOLOGY_SCENARIOS.find((s) => s.id === id) || TOPOLOGY_SCENARIOS[0];
@@ -111,7 +113,18 @@ export default function NetworkDesignLab({ onLabComplete }: { onLabComplete?: ()
                   : 'text-slate-600 dark:text-slate-300'
               }`}
             >
-              <Box className="w-3.5 h-3.5" /> Mô hình 3D Kéo thả
+              <Box className="w-3.5 h-3.5" /> Mô hình 3D Thực tế
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('pt')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                viewMode === 'pt'
+                  ? 'bg-sky-500 text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              <Network className="w-3.5 h-3.5" /> Cisco Packet Tracer
             </button>
             <button
               type="button"
@@ -159,7 +172,7 @@ export default function NetworkDesignLab({ onLabComplete }: { onLabComplete?: ()
         })}
       </div>
 
-      {/* 3D Interactive Drag & Drop View OR 4-Step Cards View */}
+      {/* 3D WebGL View OR Cisco Packet Tracer Logical View OR 4-Step Cards */}
       {viewMode === '3d' ? (
         <Topology3DCanvas
           scenario={scenario}
@@ -167,6 +180,8 @@ export default function NetworkDesignLab({ onLabComplete }: { onLabComplete?: ()
           result={result}
           onDropChoice={handlePickOption}
         />
+      ) : viewMode === 'pt' ? (
+        <PacketTracerCanvas scenario={scenario} choices={choices} />
       ) : (
         <>
           {/* Scenario Brief + Visual Topology Diagram */}
