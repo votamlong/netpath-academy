@@ -1,18 +1,18 @@
-import React, { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
-  Building2,
-  Cable,
+  Activity,
   CheckCircle2,
-  Cpu,
   Eye,
   GripVertical,
   Hand,
-  Monitor,
+  Pause,
+  Play,
   RotateCcw,
-  Router,
-  ShieldCheck,
-  Wifi,
+  Sparkles,
   XCircle,
+  Zap,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -22,6 +22,7 @@ import type {
   TopologyGradeResult,
   TopologyScenario,
 } from '../../utils/networkTopology';
+import { buildScenario3D, type LabelAnchor, type PacketPathSpec } from './three/sceneBuilders';
 
 interface Topology3DCanvasProps {
   scenario: TopologyScenario;
@@ -30,379 +31,506 @@ interface Topology3DCanvasProps {
   onDropChoice: (stageKey: DesignStageKey, optionId: string) => void;
 }
 
-const STAGE_COLORS: Record<DesignStageKey, { ring: string; bg: string; badge: string }> = {
-  edge: {
-    ring: 'border-sky-400',
-    bg: 'from-sky-500/25 to-blue-600/20',
-    badge: 'bg-sky-500 text-white',
-  },
-  backboneCable: {
-    ring: 'border-amber-400',
-    bg: 'from-amber-500/25 to-orange-600/20',
-    badge: 'bg-amber-500 text-slate-950',
-  },
-  distribution: {
-    ring: 'border-cyan-400',
-    bg: 'from-cyan-500/25 to-teal-600/20',
-    badge: 'bg-cyan-500 text-slate-950',
-  },
-  addressing: {
-    ring: 'border-emerald-400',
-    bg: 'from-emerald-500/25 to-green-600/20',
-    badge: 'bg-emerald-500 text-slate-950',
-  },
+interface ProjectedPin {
+  id: string;
+  stageKey: DesignStageKey | 'info';
+  title: string;
+  sub?: string;
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
+interface ActivePacketMesh {
+  core: THREE.Mesh;
+  halo: THREE.Mesh;
+  path: PacketPathSpec;
+  offset: number;
+}
+
+const STAGE_BADGE: Record<DesignStageKey, string> = {
+  edge: 'bg-sky-500 text-white',
+  backboneCable: 'bg-amber-500 text-slate-950',
+  distribution: 'bg-cyan-500 text-slate-950',
+  addressing: 'bg-emerald-500 text-slate-950',
 };
 
-function getStageIcon(key: DesignStageKey) {
-  switch (key) {
-    case 'edge':
-      return Router;
-    case 'distribution':
-      return Cpu;
-    case 'backboneCable':
-      return Cable;
-    case 'addressing':
-      return ShieldCheck;
-  }
+function disposeObject3D(obj: THREE.Object3D) {
+  obj.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.geometry) {
+      mesh.geometry.dispose();
+    }
+    if (mesh.material) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) m.dispose();
+    }
+  });
 }
 
 export function Topology3DCanvas({ scenario, choices, result, onDropChoice }: Topology3DCanvasProps) {
-  const [pitch, setPitch] = useState(52);
-  const [yaw, setYaw] = useState(-22);
-  const [zoom, setZoom] = useState(1);
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const defaultCamRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 }>({
+    pos: new THREE.Vector3(10.5, 9.8, 12.2),
+    target: new THREE.Vector3(0, 1, 0),
+  });
 
-  const [draggingOrbiter, setDraggingOrbiter] = useState(false);
-  const [lastPointer, setLastPointer] = useState<{ x: number; y: number } | null>(null);
+  const [webglError, setWebglError] = useState(false);
+  const [packetsRunning, setPacketsRunning] = useState(true);
+  const runningRef = useRef(true);
+  const [burstBoost, setBurstBoost] = useState(0);
+  const burstRef = useRef(0);
 
+  const [pins, setPins] = useState<ProjectedPin[]>([]);
   const [draggedItem, setDraggedItem] = useState<{ stageKey: DesignStageKey; optionId: string } | null>(null);
-  const [hoverStage, setHoverStage] = useState<DesignStageKey | null>(null);
+  const [isDragOverStage, setIsDragOverStage] = useState(false);
   const [paletteStageFilter, setPaletteStageFilter] = useState<DesignStageKey | 'all'>('all');
-  const [dropNotice, setDropNotice] = useState<string>('');
+  const [dropBanner, setDropBanner] = useState('');
 
-  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    const target = e.target as HTMLElement;
-    if (target.closest('[data-drop-zone="true"]') || target.closest('button')) return;
-    setDraggingOrbiter(true);
-    setLastPointer({ x: e.clientX, y: e.clientY });
+  useEffect(() => {
+    runningRef.current = packetsRunning;
+  }, [packetsRunning]);
+
+  useEffect(() => {
+    burstRef.current = burstBoost;
+  }, [burstBoost]);
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return undefined;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    } catch {
+      setWebglError(true);
+      return undefined;
+    }
+
+    const width = container.clientWidth || 640;
+    const height = container.clientHeight || 460;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height);
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x060d1f);
+    scene.fog = new THREE.FogExp2(0x060d1f, 0.018);
+
+    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 120);
+    cameraRef.current = camera;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.maxPolarAngle = Math.PI / 2 - 0.06;
+    controls.minDistance = 5;
+    controls.maxDistance = 32;
+    controlsRef.current = controls;
+
+    // Three-point architectural lighting
+    const ambient = new THREE.AmbientLight(0xdbeafe, 0.9);
+    scene.add(ambient);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    keyLight.position.set(14, 22, 16);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.65);
+    fillLight.position.set(-14, 10, -12);
+    scene.add(fillLight);
+
+    const grid = new THREE.GridHelper(32, 32, 0x1e3a5f, 0x0f172a);
+    grid.position.y = -0.36;
+    scene.add(grid);
+
+    // Build real 3D scenario architecture & packet curves
+    const built = buildScenario3D(scenario.id, choices);
+    scene.add(built.root);
+
+    defaultCamRef.current = {
+      pos: built.cameraDefaultPos.clone(),
+      target: built.cameraTarget.clone(),
+    };
+    camera.position.copy(built.cameraDefaultPos);
+    controls.target.copy(built.cameraTarget);
+    controls.update();
+
+    // Create 3D glowing packet spheres (2 per path for continuous visible streams!)
+    const packetGroup = new THREE.Group();
+    const packetMeshes: ActivePacketMesh[] = [];
+    const sphereCoreGeo = new THREE.SphereGeometry(0.16, 14, 12);
+    const sphereHaloGeo = new THREE.SphereGeometry(0.29, 14, 12);
+
+    built.packetPaths.forEach((spec) => {
+      for (let copy = 0; copy < 2; copy += 1) {
+        const coreMat = new THREE.MeshBasicMaterial({ color: spec.color });
+        const haloMat = new THREE.MeshBasicMaterial({
+          color: spec.color,
+          transparent: true,
+          opacity: 0.35,
+        });
+        const core = new THREE.Mesh(sphereCoreGeo, coreMat);
+        const halo = new THREE.Mesh(sphereHaloGeo, haloMat);
+        packetGroup.add(core);
+        packetGroup.add(halo);
+        packetMeshes.push({
+          core,
+          halo,
+          path: spec,
+          offset: (spec.staggerOffset + copy * 0.5) % 1,
+        });
+      }
+    });
+    scene.add(packetGroup);
+
+    const resizeObserver = new ResizeObserver(() => {
+      if (!container) return;
+      const w = container.clientWidth || 640;
+      const h = container.clientHeight || 460;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+    resizeObserver.observe(container);
+
+    let rafId = 0;
+    const clock = new THREE.Clock();
+    let frameCounter = 0;
+
+    const projectAnchors = (anchors: LabelAnchor[]) => {
+      const w = container.clientWidth || 640;
+      const h = container.clientHeight || 460;
+      const next: ProjectedPin[] = anchors.map((a) => {
+        const v = a.position.clone().project(camera);
+        return {
+          id: a.id,
+          stageKey: a.stageKey,
+          title: a.title,
+          sub: a.sub,
+          x: (v.x * 0.5 + 0.5) * w,
+          y: (-v.y * 0.5 + 0.5) * h,
+          visible: v.z < 1 && v.x >= -1.05 && v.x <= 1.05 && v.y >= -1.05 && v.y <= 1.05,
+        };
+      });
+      setPins(next);
+    };
+
+    const animate = () => {
+      rafId = requestAnimationFrame(animate);
+      const elapsed = clock.getElapsedTime();
+      controls.update();
+
+      // Blinking Rack LEDs
+      built.blinkingLights.forEach((led, idx) => {
+        const mat = led.material as THREE.MeshStandardMaterial;
+        const pulse = 0.4 + 0.9 * Math.abs(Math.sin(elapsed * 4.2 + idx * 0.7));
+        mat.emissiveIntensity = pulse;
+      });
+
+      // Expanding Wi-Fi AP radio rings
+      built.wifiRings.forEach((ring, idx) => {
+        const phase = (elapsed * 0.65 + idx * 0.4) % 1;
+        const sc = 0.6 + phase * 1.45;
+        ring.scale.set(sc, sc, 1);
+        const mat = ring.material as THREE.MeshBasicMaterial;
+        mat.opacity = Math.max(0, 0.7 * (1 - phase));
+      });
+
+      // Move 3D Packets along every network cable tube!
+      if (runningRef.current) {
+        const boostFactor = burstRef.current > 0 ? 1.85 : 1;
+        packetMeshes.forEach((p) => {
+          const t = (elapsed * p.path.speed * boostFactor + p.offset) % 1;
+          const pt = p.path.curve.getPointAt(t);
+
+          if (p.path.dropsMidway && t > 0.55) {
+            // Visual packet loss: drop downward and glow bright red!
+            const dropFall = (t - 0.55) * 4.5;
+            p.core.position.set(pt.x, Math.max(0.05, pt.y - dropFall), pt.z);
+            p.halo.position.copy(p.core.position);
+            (p.core.material as THREE.MeshBasicMaterial).color.setHex(0xef4444);
+            (p.halo.material as THREE.MeshBasicMaterial).color.setHex(0xef4444);
+            const fadeScale = Math.max(0.15, 1 - (t - 0.55) * 2.1);
+            p.core.scale.setScalar(fadeScale);
+            p.halo.scale.setScalar(fadeScale);
+          } else {
+            p.core.position.copy(pt);
+            p.halo.position.copy(pt);
+            (p.core.material as THREE.MeshBasicMaterial).color.setHex(p.path.color);
+            (p.halo.material as THREE.MeshBasicMaterial).color.setHex(p.path.color);
+            p.core.scale.setScalar(1);
+            p.halo.scale.setScalar(1 + 0.15 * Math.sin(elapsed * 8));
+          }
+        });
+      }
+
+      if (frameCounter % 3 === 0) {
+        projectAnchors(built.anchors);
+      }
+      frameCounter += 1;
+
+      renderer.render(scene, camera);
+    };
+
+    animate();
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      controls.dispose();
+      disposeObject3D(scene);
+      sphereCoreGeo.dispose();
+      sphereHaloGeo.dispose();
+      renderer.dispose();
+    };
+  }, [scenario.id, choices]);
+
+  const setCameraPreset = (mode: 'default' | 'top' | 'rack') => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl) return;
+    const { pos, target } = defaultCamRef.current;
+    if (mode === 'default') {
+      cam.position.copy(pos);
+      ctrl.target.copy(target);
+    } else if (mode === 'top') {
+      cam.position.set(target.x, 18.5, target.z + 2.2);
+      ctrl.target.copy(target);
+    } else {
+      cam.position.set(target.x - 4.5, target.y + 4.0, target.z + 6.5);
+      ctrl.target.copy(target);
+    }
+    ctrl.update();
   };
 
-  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!draggingOrbiter || !lastPointer) return;
-    const dx = e.clientX - lastPointer.x;
-    const dy = e.clientY - lastPointer.y;
-    setYaw((prev) => Math.max(-65, Math.min(65, prev + dx * 0.35)));
-    setPitch((prev) => Math.max(20, Math.min(75, prev - dy * 0.35)));
-    setLastPointer({ x: e.clientX, y: e.clientY });
+  const adjustZoom = (factor: number) => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl) return;
+    const offset = cam.position.clone().sub(ctrl.target).multiplyScalar(factor);
+    if (offset.length() >= 4.5 && offset.length() <= 32) {
+      cam.position.copy(ctrl.target).add(offset);
+      ctrl.update();
+    }
   };
 
-  const handleCanvasPointerUp = () => {
-    setDraggingOrbiter(false);
-    setLastPointer(null);
-  };
-
-  const handleDropOnZone = (zoneKey: DesignStageKey, e: React.DragEvent) => {
-    e.preventDefault();
-    setHoverStage(null);
+  const triggerDrop = (rawJson?: string) => {
     let payload = draggedItem;
-    if (!payload) {
+    if (!payload && rawJson) {
       try {
-        const raw = e.dataTransfer.getData('application/json');
-        if (raw) payload = JSON.parse(raw);
+        payload = JSON.parse(rawJson);
       } catch {
-        // ignore parse failure
+        // ignore
       }
     }
     if (!payload) return;
-
-    if (payload.stageKey !== zoneKey) {
-      setDropNotice('Thiết bị này thuộc nhóm khác — hãy kéo vào đúng ô đang phát sáng nhấp nháy!');
-      setTimeout(() => setDropNotice(''), 2600);
-    } else {
-      setDropNotice('');
-    }
     onDropChoice(payload.stageKey, payload.optionId);
+    const stTitle = scenario.stages.find((s) => s.key === payload?.stageKey)?.title || '';
+    setDropBanner(`Đã lắp thiết bị mới vào mô hình 3D: ${stTitle}`);
+    setTimeout(() => setDropBanner(''), 2600);
     setDraggedItem(null);
+    setIsDragOverStage(false);
   };
 
-  const getOptionDetails = (key: DesignStageKey) => {
-    const stage = scenario.stages.find((s) => s.key === key);
-    return stage?.options.find((o) => o.id === choices[key]);
+  const handleTriggerBurst = () => {
+    setPacketsRunning(true);
+    setBurstBoost(1);
+    setTimeout(() => setBurstBoost(0), 3000);
   };
-
-  const getAuditForStage = (key: DesignStageKey) => result?.checks.find((c) => c.key === key);
-
-  const stageOrder: { key: DesignStageKey; slotTitle: string; slotSub: string }[] =
-    scenario.id === 'lab-room'
-      ? [
-          { key: 'edge', slotTitle: 'Bệ 1: Cổng Nhà mạng & Router', slotSub: 'Góc Cáp quang vào phòng' },
-          { key: 'backboneCable', slotTitle: 'Bệ 2: Đường Dây Mạng Sàn', slotSub: 'Máng cáp đến 40 máy' },
-          { key: 'distribution', slotTitle: 'Bệ 3: Tủ Rack Chia Cổng', slotSub: 'Switch trung tâm 40 PC' },
-          { key: 'addressing', slotTitle: 'Bệ 4: Quy hoạch IP & Máy GV', slotSub: 'DHCP + Static Printer/GV' },
-        ]
-      : scenario.id === 'school-campus'
-        ? [
-            { key: 'edge', slotTitle: 'Tòa A: Biên & Firewall Trường', slotSub: 'Dual-WAN bảo vệ toàn trường' },
-            { key: 'backboneCable', slotTitle: 'Sân trường: Trục nối 3 Tòa', slotSub: 'Kết nối ngoài trời >150m' },
-            { key: 'distribution', slotTitle: 'Core Switch → Tòa B & Tòa C', slotSub: 'Chuyển mạch 3 Khu nhà' },
-            { key: 'addressing', slotTitle: 'Phân vùng VLAN Toàn trường', slotSub: 'GV / Học sinh / Camera' },
-          ]
-        : scenario.id === 'office-building'
-          ? [
-              { key: 'edge', slotTitle: 'Tầng Hầm: NGFW & DMZ', slotSub: 'Bảo vệ Server công ty' },
-              { key: 'backboneCable', slotTitle: 'Trục Đứng 5 Tầng (Riser)', slotSub: 'Cạnh dây điện thang máy' },
-              { key: 'distribution', slotTitle: 'Tủ Switch Các Tầng 1–5', slotSub: 'Cấp LAN + Điện cho AP/Cam' },
-              { key: 'addressing', slotTitle: 'Wi-Fi Roaming & Subnet Phòng', slotSub: 'Không rớt cuộc gọi liên tầng' },
-            ]
-          : [
-              { key: 'edge', slotTitle: 'Router QoS Giới hạn Băng thông', slotSub: 'Chống 1 khách tải sập quán' },
-              { key: 'backboneCable', slotTitle: 'Dây Cáp Lên Trần & Quầy', slotSub: 'Kết nối AP & Camera' },
-              { key: 'distribution', slotTitle: 'AP Phát Sóng & Dây Quầy POS', slotSub: 'Chịu tải 80 bạn đọc + POS' },
-              { key: 'addressing', slotTitle: 'Cô lập Guest VLAN & POS', slotSub: 'Chặn khách dò máy thu ngân' },
-            ];
-
-  const isFiberChosen = choices.backboneCable.includes('fiber') || choices.backboneCable.includes('cat6');
 
   const visibleStages =
     paletteStageFilter === 'all'
       ? scenario.stages
       : scenario.stages.filter((s) => s.key === paletteStageFilter);
 
+  const stageCorrectCount = scenario.stages.filter((s) => choices[s.key] === s.correctId).length;
+
   return (
     <div className="space-y-4">
-      {/* Camera Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-900/95 border border-slate-800 px-4 py-2.5 text-xs text-slate-200">
+      {/* Camera & Simulation Control Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-slate-900 border border-slate-800 px-4 py-2.5 text-xs text-slate-200">
         <div className="flex items-center gap-2">
           <Hand className="w-4 h-4 text-cyan-400 shrink-0" />
           <span>
-            <strong>Kéo-thả</strong> thẻ bên phải vào đúng <strong>Bệ 3D phát sáng</strong> (hoặc giữ chuột kéo nền để
-            xoay mô hình 3D).
+            <strong>Chuột trái</strong> kéo để xoay 360° • <strong>Cuộn</strong> để Zoom từng máy PC •{' '}
+            <strong>Kéo-thả</strong> thiết bị bên phải thẳng vào mô hình 3D!
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              setPitch(52);
-              setYaw(-22);
-              setZoom(1);
-            }}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 font-medium"
+            onClick={() => setPacketsRunning((v) => !v)}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold ${
+              packetsRunning ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-300'
+            }`}
           >
-            <RotateCcw className="w-3 h-3" /> Góc 3D Chuẩn
+            {packetsRunning ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+            {packetsRunning ? 'Gói tin đang chạy' : 'Tiếp tục chạy gói'}
           </button>
           <button
             type="button"
-            onClick={() => {
-              setPitch(24);
-              setYaw(0);
-            }}
+            onClick={handleTriggerBurst}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 font-semibold"
+          >
+            <Zap className="w-3 h-3" /> Bắn đợt gói tin
+          </button>
+          <button
+            type="button"
+            onClick={() => setCameraPreset('default')}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300"
+          >
+            <RotateCcw className="w-3 h-3" /> Toàn cảnh 3D
+          </button>
+          <button
+            type="button"
+            onClick={() => setCameraPreset('rack')}
             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"
           >
-            <Eye className="w-3 h-3" /> Nhìn Thẳng
+            <Eye className="w-3 h-3" /> Cận cảnh
           </button>
           <button
             type="button"
-            onClick={() => {
-              setPitch(72);
-              setYaw(0);
-            }}
+            onClick={() => setCameraPreset('top')}
             className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"
           >
             Từ Trên
           </button>
           <button
             type="button"
-            aria-label="Thu nhỏ 3D"
-            onClick={() => setZoom((z) => Math.max(0.75, +(z - 0.1).toFixed(2)))}
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
             aria-label="Phóng to 3D"
-            onClick={() => setZoom((z) => Math.min(1.25, +(z + 0.1).toFixed(2)))}
+            onClick={() => adjustZoom(0.82)}
             className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700"
           >
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
+          <button
+            type="button"
+            aria-label="Thu nhỏ 3D"
+            onClick={() => adjustZoom(1.22)}
+            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 
-      {dropNotice && (
-        <div className="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/35 text-xs text-amber-700 dark:text-amber-300">
-          {dropNotice}
+      {dropBanner && (
+        <div className="px-3.5 py-2 rounded-xl bg-sky-500/15 border border-sky-500/35 text-xs font-semibold text-sky-700 dark:text-sky-300 flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-sky-500" />
+          {dropBanner}
         </div>
       )}
 
-      {/* Split 3D Stage & Draggable Palette */}
+      {/* Main Split: Real 3D WebGL Canvas + Draggable Hardware Rack */}
       <div className="grid gap-4 xl:grid-cols-12 items-start">
         <div
-          onPointerDown={handleCanvasPointerDown}
-          onPointerMove={handleCanvasPointerMove}
-          onPointerUp={handleCanvasPointerUp}
-          onPointerLeave={handleCanvasPointerUp}
-          className={`xl:col-span-7 relative min-h-[430px] sm:min-h-[470px] rounded-2xl border border-slate-800 bg-gradient-to-b from-slate-950 via-[#091529] to-slate-950 overflow-hidden select-none flex items-center justify-center p-4 ${
-            draggingOrbiter ? 'cursor-grabbing' : 'cursor-grab'
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragOverStage(true);
+          }}
+          onDragLeave={() => setIsDragOverStage(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            triggerDrop(e.dataTransfer.getData('application/json'));
+          }}
+          className={`xl:col-span-7 relative h-[440px] sm:h-[500px] rounded-2xl border-2 overflow-hidden bg-slate-950 transition ${
+            isDragOverStage ? 'border-cyan-400 ring-4 ring-cyan-500/30' : 'border-slate-800'
           }`}
-          style={{ perspective: '1150px' }}
         >
-          <div
-            className="absolute inset-0 opacity-20 pointer-events-none"
-            style={{
-              backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(56,189,248,0.45) 1px, transparent 0)',
-              backgroundSize: '24px 24px',
-            }}
-          />
+          {webglError ? (
+            <div className="h-full flex items-center justify-center p-6 text-center text-sm text-slate-300">
+              Trình duyệt chưa hỗ trợ WebGL để hiển thị cảnh 3D. Vui lòng bật tăng tốc phần cứng hoặc chuyển sang tab Dạng
+              Bảng 4 Bước.
+            </div>
+          ) : (
+            <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+          )}
 
-          <div className="absolute top-3 left-3 z-20 flex flex-wrap items-center gap-2 pointer-events-none">
-            <span className="px-2.5 py-1 rounded-full bg-slate-900/90 border border-cyan-500/40 text-cyan-300 text-[11px] font-bold">
-              Mô hình 3D • {scenario.title}
-            </span>
-            <span className="px-2 py-0.5 rounded-md bg-slate-900/80 text-slate-400 text-[10px] font-mono">
-              Pitch {Math.round(pitch)}° • Yaw {Math.round(yaw)}°
-            </span>
-          </div>
-
-          {/* 3D Isometric Plane */}
-          <div
-            className="relative transition-transform duration-150 ease-out"
-            style={{
-              transformStyle: 'preserve-3d',
-              transform: `scale(${zoom}) rotateX(${pitch}deg) rotateZ(${yaw}deg)`,
-              width: '100%',
-              maxWidth: '540px',
-            }}
-          >
-            <div
-              className="relative rounded-2xl border-2 border-cyan-500/40 bg-slate-900/95 p-5 shadow-2xl"
-              style={{
-                transformStyle: 'preserve-3d',
-                boxShadow: '0 22px 45px rgba(2, 132, 199, 0.25), inset 0 0 32px rgba(14, 165, 233, 0.12)',
-              }}
-            >
-              <div
-                className="absolute inset-x-2 -bottom-3 h-3 rounded-b-xl bg-gradient-to-r from-cyan-800 via-sky-700 to-cyan-800 border-b border-x border-cyan-400/50 pointer-events-none"
-                style={{ transform: 'rotateX(-75deg) translateY(2px)' }}
-              />
-
-              <div
-                className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3"
-                style={{ transform: 'translateZ(10px)' }}
-              >
-                <div className="flex items-center gap-2">
-                  {scenario.id === 'lab-room' && <Monitor className="w-4 h-4 text-sky-400" />}
-                  {scenario.id === 'office-building' && <Building2 className="w-4 h-4 text-amber-400" />}
-                  {(scenario.id === 'school-campus' || scenario.id === 'cafe-library') && (
-                    <Wifi className="w-4 h-4 text-emerald-400" />
-                  )}
-                  <span className="text-xs font-bold text-cyan-200 tracking-wide uppercase">
-                    {scenario.id === 'lab-room' && 'Mặt bằng 3D Phòng Tin Học (40 PC)'}
-                    {scenario.id === 'school-campus' && 'Khuôn viên 3D Trường Học (3 Tòa nhà)'}
-                    {scenario.id === 'office-building' && 'Tháp Văn Phòng 3D (5 Tầng + Trục Đứng)'}
-                    {scenario.id === 'cafe-library' && 'Mặt bằng 3D Thư viện / Quán Café'}
-                  </span>
-                </div>
-                <span
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded ${
-                    isFiberChosen ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-800 text-slate-400'
+          {/* Projected Floating 3D Component Pins */}
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            {pins.map((pin) => {
+              if (!pin.visible) return null;
+              const audit = result?.checks.find((c) => c.key === pin.stageKey);
+              return (
+                <button
+                  key={pin.id}
+                  type="button"
+                  onClick={() => {
+                    if (pin.stageKey !== 'info') setPaletteStageFilter(pin.stageKey);
+                  }}
+                  style={{ left: `${pin.x}px`, top: `${pin.y}px`, transform: 'translate(-50%, -100%)' }}
+                  className={`pointer-events-auto absolute px-2.5 py-1 rounded-lg border text-left shadow-lg backdrop-blur-md transition hover:scale-105 ${
+                    audit
+                      ? audit.ok
+                        ? 'bg-emerald-950/90 border-emerald-400 text-emerald-100'
+                        : 'bg-rose-950/90 border-rose-500 text-rose-100'
+                      : 'bg-slate-900/85 border-cyan-500/50 text-white'
                   }`}
                 >
-                  {isFiberChosen ? 'Cáp tốc độ cao ACTIVE' : 'Cáp băng thông thấp'}
-                </span>
-              </div>
+                  <div className="flex items-center gap-1 text-[10px] font-bold leading-tight whitespace-nowrap">
+                    {audit &&
+                      (audit.ok ? (
+                        <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                      ) : (
+                        <XCircle className="w-3 h-3 text-rose-400" />
+                      ))}
+                    {pin.title}
+                  </div>
+                  {pin.sub && <div className="text-[9px] text-cyan-300 leading-tight whitespace-nowrap">{pin.sub}</div>}
+                </button>
+              );
+            })}
+          </div>
 
-              <div className="grid grid-cols-2 gap-4 relative" style={{ transformStyle: 'preserve-3d' }}>
-                {stageOrder.map((slot, idx) => {
-                  const opt = getOptionDetails(slot.key);
-                  const audit = getAuditForStage(slot.key);
-                  const colors = STAGE_COLORS[slot.key];
-                  const Icon = getStageIcon(slot.key);
-                  const isTargetMatch = draggedItem?.stageKey === slot.key;
-                  const isHovered = hoverStage === slot.key || isTargetMatch;
-                  const zHeight = scenario.id === 'office-building' ? 28 - idx * 4 : 18;
+          {/* Live 3D Packet Telemetry HUD Overlay */}
+          <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="px-3 py-1.5 rounded-xl bg-slate-950/85 border border-slate-800 backdrop-blur-md text-[11px] text-slate-200 flex items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <Activity className="w-3.5 h-3.5 text-cyan-400" />
+                Gói tin 3D:
+              </span>
+              <span className="inline-flex items-center gap-1 text-sky-300">
+                <span className="w-2 h-2 rounded-full bg-sky-400" /> Tốt
+              </span>
+              <span className="inline-flex items-center gap-1 text-amber-300">
+                <span className="w-2 h-2 rounded-full bg-amber-400" /> Quang/VLAN
+              </span>
+              <span className="inline-flex items-center gap-1 text-rose-400">
+                <span className="w-2 h-2 rounded-full bg-rose-500" /> Rớt gói (Lỗi!)
+              </span>
+            </div>
 
-                  return (
-                    <div
-                      key={slot.key}
-                      data-drop-zone="true"
-                      onClick={() => setPaletteStageFilter(slot.key)}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        setHoverStage(slot.key);
-                      }}
-                      onDragLeave={() => setHoverStage((prev) => (prev === slot.key ? null : prev))}
-                      onDrop={(e) => handleDropOnZone(slot.key, e)}
-                      className={`relative rounded-xl border-2 p-3 transition-all cursor-pointer bg-gradient-to-br ${colors.bg} ${
-                        audit
-                          ? audit.ok
-                            ? 'border-emerald-400 shadow-lg shadow-emerald-500/25'
-                            : 'border-rose-500 shadow-lg shadow-rose-500/25'
-                          : isHovered
-                            ? `${colors.ring} ring-4 ring-white/30 scale-[1.03]`
-                            : 'border-slate-700/80 hover:border-sky-400'
-                      }`}
-                      style={{
-                        transformStyle: 'preserve-3d',
-                        transform: `translateZ(${zHeight}px)`,
-                      }}
-                    >
-                      <div
-                        className="absolute inset-x-1 -bottom-2 h-2 rounded-b-lg bg-slate-800/95 border-b border-slate-600/60 pointer-events-none"
-                        style={{ transform: 'translateZ(-8px)' }}
-                      />
-
-                      <div className="flex items-start justify-between gap-2 mb-1.5">
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${colors.badge}`}>
-                          Bệ #{idx + 1}
-                        </span>
-                        <div className="flex items-center gap-1">
-                          {audit &&
-                            (audit.ok ? (
-                              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                            ) : (
-                              <XCircle className="w-4 h-4 text-rose-400" />
-                            ))}
-                          <Icon className="w-4 h-4 text-white/90" />
-                        </div>
-                      </div>
-
-                      <div className="text-xs font-bold text-white leading-snug">{slot.slotTitle}</div>
-                      <div className="text-[10px] text-slate-300/80 mb-2">{slot.slotSub}</div>
-
-                      <div className="rounded-lg bg-slate-950/90 border border-slate-700/80 px-2.5 py-2 flex items-center justify-between gap-2 shadow-inner">
-                        <span className="text-[11px] font-semibold text-sky-200 truncate">
-                          {opt?.shortTag || 'Kéo thả vào đây'}
-                        </span>
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div
-                className="mt-4 rounded-xl bg-slate-950/90 border border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
-                style={{ transform: 'translateZ(12px)' }}
-              >
-                <span className="text-slate-400 font-mono truncate">
-                  Đường truyền 3D: ISP → {getOptionDetails('edge')?.shortTag} → {getOptionDetails('distribution')?.shortTag}
-                </span>
-                <span className="text-cyan-400 font-bold shrink-0">3D LIVE</span>
-              </div>
+            <div className="px-3 py-1.5 rounded-xl bg-slate-950/85 border border-slate-800 backdrop-blur-md text-[11px] font-bold">
+              Cấu hình đạt:{' '}
+              <span className={stageCorrectCount === 4 ? 'text-emerald-400' : 'text-amber-400'}>
+                {stageCorrectCount}/4 thành phần
+              </span>
             </div>
           </div>
+
+          {isDragOverStage && (
+            <div className="pointer-events-none absolute inset-0 bg-cyan-500/15 flex items-center justify-center">
+              <div className="px-4 py-2 rounded-xl bg-slate-950/95 border border-cyan-400 text-cyan-300 text-sm font-bold shadow-2xl">
+                Thả vào đây để lắp ngay vào mô hình 3D!
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Draggable Equipment Palette */}
+        {/* Draggable Equipment Rack */}
         <div className="xl:col-span-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70 p-4 space-y-3">
           <div>
             <h4 className="font-bold text-sm text-slate-900 dark:text-white">
-              Kho Thiết bị &amp; Cáp 3D (Kéo &amp; Thả)
+              Kho Thiết bị &amp; Cáp 3D (Kéo thả vào phòng/tòa nhà)
             </h4>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Kéo thẻ dưới đây thả vào ô Bệ #1–#4 trên mô hình 3D (hoặc bấm trực tiếp để lắp nhanh)
+              Khi đổi thiết bị sai → thấy ngay <strong>hạt gói tin đỏ bị rớt giữa dây</strong>; đổi sang thiết bị chuẩn →
+              thấy từng PC &amp; tầng nhà truyền gói tin xanh thông suốt!
             </p>
           </div>
 
@@ -429,21 +557,20 @@ export function Topology3DCanvas({ scenario, choices, result, onDropChoice }: To
                     : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
                 }`}
               >
-                Bệ #{idx + 1}
+                Mục #{idx + 1}
               </button>
             ))}
           </div>
 
-          <div className="space-y-3 max-h-[385px] overflow-y-auto pr-1">
+          <div className="space-y-3 max-h-[405px] overflow-y-auto pr-1">
             {visibleStages.map((stage) => {
-              const colors = STAGE_COLORS[stage.key];
+              const badgeColor = STAGE_BADGE[stage.key];
               const activeId = choices[stage.key];
+              const stNum = scenario.stages.findIndex((s) => s.key === stage.key) + 1;
               return (
                 <div key={stage.key} className="space-y-1.5">
                   <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] ${colors.badge}`}>
-                      Bệ #{scenario.stages.findIndex((s) => s.key === stage.key) + 1}
-                    </span>
+                    <span className={`px-1.5 py-0.5 rounded text-[10px] ${badgeColor}`}>#{stNum}</span>
                     <span className="truncate">{stage.title.replace(/^\d+\.\s*/, '')}</span>
                   </div>
                   <div className="grid gap-1.5">
@@ -461,7 +588,7 @@ export function Topology3DCanvas({ scenario, choices, result, onDropChoice }: To
                           }}
                           onDragEnd={() => {
                             setDraggedItem(null);
-                            setHoverStage(null);
+                            setIsDragOverStage(false);
                           }}
                           onClick={() => onDropChoice(stage.key, opt.id)}
                           className={`group flex items-start gap-2.5 p-2.5 rounded-xl border cursor-grab active:cursor-grabbing transition ${
