@@ -11,5 +11,12 @@
   },
   "build": {
     "command": "npm install && npm run build"
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "netpath-db",
+      "database_id": "d87cfaaa-9c16-4cff-960b-94eb7e2e0d7b"
+    }
+  ]
 }
