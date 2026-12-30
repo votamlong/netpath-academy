@@ -47,6 +47,7 @@ async function verifyCurriculumAndCidr() {
         path.resolve('src/data/lessons.ts'),
         path.resolve('src/utils/cidr.ts'),
         path.resolve('src/utils/networkTopology.ts'),
+        path.resolve('src/utils/virtualDevices.ts'),
       ],
       outdir: tmpDir,
       bundle: true,
@@ -63,6 +64,11 @@ async function verifyCurriculumAndCidr() {
       getOptimalChoices,
       gradeTopologyDesign,
     } = await import(pathToFileURL(path.join(tmpDir, 'utils/networkTopology.js')).href);
+    const {
+      getScenarioDevices,
+      validateDeviceConnection,
+      runVirtualCli,
+    } = await import(pathToFileURL(path.join(tmpDir, 'utils/virtualDevices.js')).href);
 
     assert.equal(LEVELS.length, 5, 'Phải có đúng 5 cấp độ lộ trình');
     for (const lvl of LEVELS) {
@@ -107,8 +113,24 @@ async function verifyCurriculumAndCidr() {
       assert.equal(optimal.passed, true);
       const suboptimal = gradeTopologyDesign(sc.id, getDefaultChoices(sc));
       assert.ok(suboptimal.score < 75 && !suboptimal.passed, `Kịch bản ${sc.id} lựa chọn mặc định sai phải chưa đạt`);
+
+      const devs = getScenarioDevices(sc.id);
+      assert.ok(devs.length >= 6, `Kịch bản ${sc.id} phải có ít nhất 6 thiết bị ảo chi tiết`);
+      for (const d of devs) {
+        const diag = validateDeviceConnection(d, devs);
+        assert.equal(diag.ok, true, `Thiết bị mặc định ${d.label} ở ${sc.id} phải hợp lệ`);
+      }
     }
-    console.log(`[PASS] Network Topology Designer check: ${TOPOLOGY_SCENARIOS.length} real-world scenarios auto-graded.`);
+    const labDevs = getScenarioDevices('lab-room');
+    const hs01 = labDevs.find((d) => d.id === 'pc1');
+    const conflictDevs = labDevs.map((d) => (d.id === 'pc1' ? { ...d, ip: '192.168.10.10' } : d));
+    const conflictDiag = validateDeviceConnection(conflictDevs.find((d) => d.id === 'pc1'), conflictDevs);
+    assert.equal(conflictDiag.ok, false, 'Phải phát hiện trùng IP với PC-GiaoVien');
+    const cliOk = runVirtualCli(hs01, 'ipconfig', labDevs, true);
+    assert.ok(cliOk.some((l) => l.includes('192.168.10.21')));
+    const cliPing = runVirtualCli(hs01, 'ping 192.168.10.10', labDevs, true);
+    assert.ok(cliPing.some((l) => l.includes('TTL=128')));
+    console.log(`[PASS] Network Topology & Virtual Hardware Devices check: ${TOPOLOGY_SCENARIOS.length} scenarios verified.`);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

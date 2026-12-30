@@ -18,6 +18,11 @@ import {
 } from 'lucide-react';
 import { Topology3DCanvas } from './Topology3DCanvas';
 import { PacketTracerCanvas } from './PacketTracerCanvas';
+import { DeviceInspectorModal } from './DeviceInspectorModal';
+import {
+  getScenarioDevices,
+  type VirtualDeviceConfig,
+} from '../../utils/virtualDevices';
 import {
   TOPOLOGY_SCENARIOS,
   getDefaultChoices,
@@ -42,11 +47,15 @@ export default function NetworkDesignLab({ onLabComplete }: { onLabComplete?: ()
   const [choices, setChoices] = useState<TopologyChoices>(() => getDefaultChoices(TOPOLOGY_SCENARIOS[0]));
   const [result, setResult] = useState<TopologyGradeResult | null>(null);
   const [viewMode, setViewMode] = useState<'3d' | 'pt' | 'cards'>('3d');
+  const [devices, setDevices] = useState<VirtualDeviceConfig[]>(() => getScenarioDevices(TOPOLOGY_SCENARIOS[0].id));
+  const [inspectingDeviceId, setInspectingDeviceId] = useState<string | null>(null);
 
   const handleSelectScenario = (id: ScenarioId) => {
     const target = TOPOLOGY_SCENARIOS.find((s) => s.id === id) || TOPOLOGY_SCENARIOS[0];
     setScenarioId(id);
     setChoices(getDefaultChoices(target));
+    setDevices(getScenarioDevices(id));
+    setInspectingDeviceId(null);
     setResult(null);
   };
 
@@ -178,10 +187,17 @@ export default function NetworkDesignLab({ onLabComplete }: { onLabComplete?: ()
           scenario={scenario}
           choices={choices}
           result={result}
+          devices={devices}
           onDropChoice={handlePickOption}
+          onInspectDevice={setInspectingDeviceId}
         />
       ) : viewMode === 'pt' ? (
-        <PacketTracerCanvas scenario={scenario} choices={choices} />
+        <PacketTracerCanvas
+          scenario={scenario}
+          choices={choices}
+          devices={devices}
+          onInspectDevice={setInspectingDeviceId}
+        />
       ) : (
         <>
           {/* Scenario Brief + Visual Topology Diagram */}
@@ -394,6 +410,20 @@ export default function NetworkDesignLab({ onLabComplete }: { onLabComplete?: ()
           </div>
         </div>
       )}
+
+      <DeviceInspectorModal
+        device={devices.find((d) => d.id === inspectingDeviceId) || null}
+        allDevices={devices}
+        topologyValid={scenario.stages.every((s) => choices[s.key] === s.correctId)}
+        onUpdateDevice={(updated) =>
+          setDevices((prev) => prev.map((d) => (d.id === updated.id ? updated : d)))
+        }
+        onResetDevice={(devId) => {
+          const def = getScenarioDevices(scenario.id).find((d) => d.id === devId);
+          if (def) setDevices((prev) => prev.map((d) => (d.id === devId ? def : d)));
+        }}
+        onClose={() => setInspectingDeviceId(null)}
+      />
     </div>
   );
 }

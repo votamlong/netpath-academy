@@ -12,6 +12,7 @@ import {
   Printer,
   Router,
   Server,
+  Settings,
   Terminal,
   Trash2,
   Wifi,
@@ -19,6 +20,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { ScenarioId, TopologyChoices, TopologyScenario } from '../../utils/networkTopology';
+import {
+  runVirtualCli,
+  validateDeviceConnection,
+  type VirtualDeviceConfig,
+} from '../../utils/virtualDevices';
 
 interface PtNode {
   id: string;
@@ -64,6 +70,8 @@ interface ActiveEnvelope {
 interface PacketTracerCanvasProps {
   scenario: TopologyScenario;
   choices: TopologyChoices;
+  devices?: VirtualDeviceConfig[];
+  onInspectDevice?: (deviceId: string) => void;
 }
 
 function getScenarioTemplate(scenarioId: ScenarioId): { nodes: PtNode[]; links: PtLink[] } {
@@ -179,7 +187,12 @@ function NodeIcon({ kind }: { kind: PtNode['kind'] }) {
   }
 }
 
-export function PacketTracerCanvas({ scenario, choices }: PacketTracerCanvasProps) {
+export function PacketTracerCanvas({
+  scenario,
+  choices,
+  devices = [],
+  onInspectDevice,
+}: PacketTracerCanvasProps) {
   const [nodes, setNodes] = useState<PtNode[]>(() => getScenarioTemplate(scenario.id).nodes);
   const [links, setLinks] = useState<PtLink[]>(() => getScenarioTemplate(scenario.id).links);
 
@@ -219,7 +232,14 @@ export function PacketTracerCanvas({ scenario, choices }: PacketTracerCanvasProp
   const edgeCorrect = choices.edge === scenario.stages[0].correctId;
   const distCorrect = choices.distribution === scenario.stages[1].correctId;
 
+  const getDeviceForNode = (nodeId: string) => devices.find((d) => d.id === nodeId);
+
   const getLinkState = (link: PtLink): 'up' | 'warn' | 'down' => {
+    const devA = getDeviceForNode(link.from);
+    const devB = getDeviceForNode(link.to);
+    if ((devA && !validateDeviceConnection(devA, devices).ok) || (devB && !validateDeviceConnection(devB, devices).ok)) {
+      return 'down';
+    }
     if (link.from === 'isp' || link.to === 'isp') return edgeCorrect ? 'up' : 'warn';
     if (link.type === 'fiber' || link.from === 'core' || link.to === 'core') {
       if (!cableCorrect) return 'down';
@@ -294,7 +314,12 @@ export function PacketTracerCanvas({ scenario, choices }: PacketTracerCanvasProp
       return;
     }
 
-    const willFail = !allChoicesCorrect;
+    const srcDev = getDeviceForNode(srcId);
+    const dstDev = getDeviceForNode(dstId);
+    const devOk =
+      (!srcDev || validateDeviceConnection(srcDev, devices).ok) &&
+      (!dstDev || validateDeviceConnection(dstDev, devices).ok);
+    const willFail = !allChoicesCorrect || !devOk;
     setEnvelopes((prev) => [...prev, { id, hops, protocol, willFail, startedAt: Date.now() }]);
 
     const totalTime = Math.max(1200, (hops.length - 1) * 700);
@@ -308,9 +333,11 @@ export function PacketTracerCanvas({ scenario, choices }: PacketTracerCanvasProp
           source: src.label,
           destination: dst.label,
           protocol,
-          note: willFail
-            ? 'Gói tin bị rớt / nghẽn do cấu hình thiết bị/cáp/VLAN chưa đạt chuẩn!'
-            : `Đi qua ${hops.length} chặng thông suốt • RTT 12ms`,
+          note: !devOk
+            ? 'Gói tin lỗi do thiết bị tắt nguồn / cổng Switch tắt / trùng IP!'
+            : willFail
+              ? 'Gói tin bị rớt / nghẽn do cấu hình thiết bị/cáp/VLAN chưa đạt chuẩn!'
+              : `Đi qua ${hops.length} chặng thông suốt • RTT 12ms`,
         },
         ...prev.slice(0, 7),
       ]);
@@ -388,12 +415,26 @@ export function PacketTracerCanvas({ scenario, choices }: PacketTracerCanvasProp
     }
   };
 
-  const selectedNode = nodes.find((n) => n.id === selectedNodeId) || null;
+  const selectedNodeRaw = nodes.find((n) => n.id === selectedNodeId) || null;
+  const selectedLiveDev = selectedNodeRaw ? getDeviceForNode(selectedNodeRaw.id) : undefined;
+  const selectedNode = selectedNodeRaw
+    ? {
+        ...selectedNodeRaw,
+        ip: selectedLiveDev ? `${selectedLiveDev.ip} (${selectedLiveDev.ipMode.toUpperCase()})` : selectedNodeRaw.ip,
+        subnet: selectedLiveDev?.subnet ?? selectedNodeRaw.subnet,
+        gateway: selectedLiveDev?.gateway ?? selectedNodeRaw.gateway,
+        vlan: selectedLiveDev ? `VLAN ${selectedLiveDev.vlanId}` : selectedNodeRaw.vlan,
+      }
+    : null;
 
   const runMiniPing = (e: React.FormEvent) => {
     e.preventDefault();
     const target = pingInput.trim();
     if (!target || !selectedNode) return;
+    if (selectedLiveDev) {
+      setPingLog(runVirtualCli(selectedLiveDev, `ping ${target}`, devices, allChoicesCorrect));
+      return;
+    }
     if (allChoicesCorrect) {
       setPingLog([
         `Pinging ${target} with 32 bytes of data:`,
@@ -582,29 +623,40 @@ export function PacketTracerCanvas({ scenario, choices }: PacketTracerCanvasProp
           {/* Draggable Device Nodes */}
           {nodes.map((node) => {
             const isSelected = selectedNodeId === node.id || pendingWireStart === node.id || pendingPduSrc === node.id;
+            const liveDev = getDeviceForNode(node.id);
+            const liveIp = liveDev?.ip || node.ip.split(' ')[0];
+            const liveOk = !liveDev || validateDeviceConnection(liveDev, devices).ok;
             return (
               <div
                 key={node.id}
                 onPointerDown={(e) => handleNodePointerDown(node.id, e)}
                 onClick={() => handleNodeClick(node.id)}
+                onDoubleClick={() => onInspectDevice?.(node.id)}
                 style={{ left: `${node.x}px`, top: `${node.y}px`, transform: 'translate(-50%, -50%)' }}
                 className={`absolute z-20 flex flex-col items-center cursor-pointer group ${
                   tool === 'move' ? 'cursor-grab active:cursor-grabbing' : ''
                 }`}
               >
                 <div
-                  className={`w-12 h-12 rounded-xl border-2 flex items-center justify-center bg-slate-900/95 shadow-lg transition ${
-                    isSelected
-                      ? 'border-amber-400 ring-4 ring-amber-400/25 scale-105'
-                      : 'border-slate-700 group-hover:border-sky-400'
+                  className={`relative w-12 h-12 rounded-xl border-2 flex items-center justify-center bg-slate-900/95 shadow-lg transition ${
+                    !liveOk
+                      ? 'border-rose-500 ring-4 ring-rose-500/20'
+                      : isSelected
+                        ? 'border-amber-400 ring-4 ring-amber-400/25 scale-105'
+                        : 'border-slate-700 group-hover:border-sky-400'
                   }`}
                 >
                   <NodeIcon kind={node.kind} />
+                  <span
+                    className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full border border-slate-900 ${
+                      liveOk ? 'bg-emerald-400' : 'bg-rose-500 animate-pulse'
+                    }`}
+                  />
                 </div>
                 <span className="mt-1 px-1.5 py-0.5 rounded bg-slate-950/90 border border-slate-800 text-[10px] font-bold text-white whitespace-nowrap">
                   {node.label}
                 </span>
-                <span className="text-[9px] font-mono text-sky-300 whitespace-nowrap">{node.ip.split(' ')[0]}</span>
+                <span className="text-[9px] font-mono text-sky-300 whitespace-nowrap">{liveIp}</span>
               </div>
             );
           })}
@@ -656,6 +708,17 @@ export function PacketTracerCanvas({ scenario, choices }: PacketTracerCanvasProp
                   </div>
                 )}
               </div>
+
+              {onInspectDevice && (
+                <button
+                  type="button"
+                  onClick={() => onInspectDevice(selectedNode.id)}
+                  className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-500 hover:from-sky-600 hover:to-cyan-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  Mở Thiết bị Thật (Physical • Đèn LED • Cài đặt)
+                </button>
+              )}
 
               <div className="space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-200">

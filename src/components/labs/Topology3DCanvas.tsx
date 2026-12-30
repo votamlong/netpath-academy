@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Settings,
   Sparkles,
   XCircle,
   Zap,
@@ -22,13 +23,16 @@ import type {
   TopologyGradeResult,
   TopologyScenario,
 } from '../../utils/networkTopology';
+import { validateDeviceConnection, type VirtualDeviceConfig } from '../../utils/virtualDevices';
 import { buildScenario3D, type LabelAnchor, type PacketPathSpec } from './three/sceneBuilders';
 
 interface Topology3DCanvasProps {
   scenario: TopologyScenario;
   choices: TopologyChoices;
   result: TopologyGradeResult | null;
+  devices?: VirtualDeviceConfig[];
   onDropChoice: (stageKey: DesignStageKey, optionId: string) => void;
+  onInspectDevice?: (deviceId: string) => void;
 }
 
 interface ProjectedPin {
@@ -68,7 +72,14 @@ function disposeObject3D(obj: THREE.Object3D) {
   });
 }
 
-export function Topology3DCanvas({ scenario, choices, result, onDropChoice }: Topology3DCanvasProps) {
+export function Topology3DCanvas({
+  scenario,
+  choices,
+  result,
+  devices = [],
+  onDropChoice,
+  onInspectDevice,
+}: Topology3DCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
@@ -423,6 +434,33 @@ export function Topology3DCanvas({ scenario, choices, result, onDropChoice }: To
         <div className="px-3.5 py-2 rounded-xl bg-sky-500/15 border border-sky-500/35 text-xs font-semibold text-sky-700 dark:text-sky-300 flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-sky-500" />
           {dropBanner}
+        </div>
+      )}
+
+      {devices.length > 0 && onInspectDevice && (
+        <div className="rounded-xl bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 px-3.5 py-2.5 flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 mr-1">
+            <Settings className="w-3.5 h-3.5 text-sky-500" />
+            Bấm thiết bị thật để xem mặt LED &amp; cài thông số:
+          </span>
+          {devices.map((dev) => {
+            const diag = validateDeviceConnection(dev, devices);
+            return (
+              <button
+                key={dev.id}
+                type="button"
+                onClick={() => onInspectDevice(dev.id)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                  diag.ok
+                    ? 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-sky-500'
+                    : 'bg-rose-500/10 border-rose-500/40 text-rose-600 dark:text-rose-300'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${diag.ok ? 'bg-emerald-500' : 'bg-rose-500 animate-pulse'}`} />
+                {dev.label}
+              </button>
+            );
+          })}
         </div>
       )}
 
