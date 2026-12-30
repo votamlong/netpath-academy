@@ -220,6 +220,74 @@ func main() {
       },
     ],
   },
+  {
+    id: 'thcs-4-lap-mang-phong-may',
+    levelId: 'thcs',
+    order: 4,
+    title: 'Thực hành: Thiết kế & Lắp mạng cho Phòng Máy Tính (40 máy)',
+    durationMinutes: 16,
+    xpReward: 95,
+    summary: 'Học cách chọn Modem/Router, Switch 48 cổng theo mô hình Hình Sao (Star), đi cáp Cat6 đầu RJ45 và đặt IP cho máy Giáo viên + 40 máy Học sinh.',
+    keyTakeaways: [
+      'Phòng máy 40 máy dùng sơ đồ Hình Sao (Star): mọi máy đều đi 1 dây Cat6 riêng về Switch trung tâm 48 Port — đứt 1 dây không làm sập cả lớp.',
+      'Ưu tiên cáp xoắn đôi Cat6 Gigabit (chuẩn bấm thẳng T568B) thay vì cắm USB Wi-Fi cho dàn máy bàn để không bị nghẽn sóng.',
+      'Đặt IP tự động (DHCP) cho 40 máy học sinh, nhưng đặt IP tĩnh cố định (Static IP) cho Máy chủ Giáo viên & Máy in.',
+    ],
+    sections: [
+      {
+        heading: '1. Chuỗi thiết bị chuẩn từ Nhà mạng tới 40 máy bàn',
+        body: 'Để 40 học sinh mở bài tập và nộp bài mượt mà cùng lúc, phòng máy cần kiến trúc phân tầng rõ ràng thay vì gắn nhiều cục Wi-Fi gia đình nối dây chuyền vào nhau.',
+        bullets: [
+          'Bước 1 — Modem Quang & Router chịu tải: Nhận đường cáp quang từ nhà mạng (Viettel/VNPT/FPT), thực hiện NAT và cấp phát địa chỉ IP.',
+          'Bước 2 — Switch trung tâm 48 Port Gigabit: Đặt gọn trong tủ rack âm tường, cấp 40 cổng dây LAN tốc độ 1000Mbps cho dãy máy học sinh + 1 cổng máy giáo viên + 1 cổng Wi-Fi Access Point.',
+          'Bước 3 — Cáp mạng Cat6 chuẩn bấm thẳng T568B: Bấm cả hai đầu giống nhau (Trắng Cam - Cam - Trắng Xanh Lá - Xanh Dương - Trắng Xanh Dương - Xanh Lá - Trắng Nâu - Nâu).',
+        ],
+        analogy: 'Hãy tưởng tượng Switch 48 Port như bến xe trung tâm 48 làn: mỗi máy tính có làn đường riêng chạy về bến nên không kẹt xe giống như nối dây chuyền.',
+      },
+      {
+        heading: '2. Mẹo đặt IP thông minh cho Phòng Tin học',
+        bullets: [
+          'Ví dụ dùng mạng 192.168.10.0/24: đặt IP tĩnh 192.168.10.1 cho Router, 192.168.10.10 cho Máy giáo viên, 192.168.10.11 cho Máy in mạng.',
+          'Cấu hình DHCP tự cấp từ 192.168.10.20 đến 192.168.10.100 cho toàn bộ máy học sinh — cắm máy mới vào là dùng được ngay, không bao giờ trùng IP.',
+        ],
+      },
+    ],
+    realWorldExample: 'Ngay tại phòng thực hành Tin học ở trường của bạn, phía góc phòng thường có một tủ sắt nhỏ chứa 1–2 thanh Switch dài gắn kín các sợi dây màu xanh dương hoặc xám dẫn xuống máng điện từng dãy bàn!',
+    interactiveLab: 'topology-builder',
+    quizzes: [
+      {
+        id: 'thcs-4-q1',
+        question: 'Để nối mạng ổn định cho 40 máy bàn trong phòng Tin học, phương án bộ chia nào tối ưu nhất?',
+        options: [
+          'Mua 1 cục Wi-Fi gia đình để 40 máy dùng chung sóng không dây',
+          'Dùng 1 Switch trung tâm 48 Port Gigabit đi dây LAN Hình Sao tới từng máy',
+          'Nối 6 chiếc Switch 8 cổng theo hàng dọc như toa tàu hỏa',
+          'Gắn SIM 4G riêng cho từng máy tính',
+        ],
+        correctIndex: 1,
+        explanation: 'Mô hình Hình Sao với Switch 48 Port Gigabit đảm bảo băng thông độc lập 1000Mbps cho mỗi máy và dễ cô lập khi hỏng dây.',
+      },
+      {
+        id: 'thcs-4-q2',
+        question: 'Tại sao Máy chủ Giáo viên và Máy in trong phòng máy nên đặt IP tĩnh (Static IP) thay vì để DHCP ngẫu nhiên?',
+        options: [
+          'Để địa chỉ IP cố định mãi, học sinh gửi bài hoặc in ấn không bị mất kết nối sau khi cúp điện bật lại',
+          'Vì IP tĩnh chạy điện ít hơn DHCP',
+          'Vì cáp mạng Cat6 bắt buộc máy in phải dùng IP tĩnh mới sáng đèn',
+          'Để máy tính biến thành tên miền .com',
+        ],
+        correctIndex: 0,
+        explanation: 'Nếu máy giáo viên/máy in nhận IP ngẫu nhiên và bị đổi số sau mỗi lần khởi động lại Router, đường dẫn chia sẻ thư mục nộp bài của cả lớp sẽ bị sai.',
+      },
+      {
+        id: 'thcs-4-q3',
+        question: 'Chuẩn bấm dây mạng thẳng nối từ Switch đến PC có tên quy ước phổ biến là gì?',
+        options: ['Chuẩn VGA', 'Chuẩn T568B trên đầu RJ45', 'Chuẩn HDMI 2.1', 'Chuẩn USB-C'],
+        correctIndex: 1,
+        explanation: 'Cả hai đầu dây cáp Cat5e/Cat6 bấm giống hệt nhau theo thứ tự màu T568B trên đầu nhựa 8 chân RJ45.',
+      },
+    ],
+  },
 
   // ==================== CẤP ĐỘ 2: THPT (LỚP 10 – 12) ====================
   {
@@ -446,6 +514,129 @@ func main() {
         options: ['100 – 199', '200 – 299', '400 – 499', '500 – 599'],
         correctIndex: 1,
         explanation: 'res.ok == true tương ứng nhóm mã thành công 2xx (200 OK, 201 Created, 204 No Content...).',
+      },
+    ],
+  },
+  {
+    id: 'thpt-4-thiet-ke-mang-truong-hoc-toa-nha',
+    levelId: 'thpt',
+    order: 7,
+    title: 'Thiết kế Mạng Trường học & Tòa nhà nhiều tầng (VLAN & Cáp quang)',
+    durationMinutes: 20,
+    xpReward: 110,
+    summary: 'Mở rộng từ 1 phòng máy lên cả Trường học nhiều khu nhà hoặc Tòa nhà 5 tầng: kiến trúc Core–Access, cáp quang trục đứng, chia VLAN bảo mật và Wi-Fi Roaming.',
+    keyTakeaways: [
+      'Cáp đồng Ethernet giới hạn tối đa 100 mét; nối giữa các tòa nhà sân trường hoặc trục đứng nhiều tầng phải dùng Cáp quang (Fiber Optic) để đi xa và chống sét lan truyền/nhiễu điện.',
+      'Dùng VLAN (Mạng LAN ảo) để tách riêng vùng Giáo viên/Kế toán, vùng Học sinh và vùng Camera trên cùng một hạ tầng dây dẫn.',
+      'Tại văn phòng nhiều tầng, nên dùng Switch PoE cấp nguồn qua dây mạng cho Wi-Fi Access Point & Camera và cấu hình Roaming 1 tên Wi-Fi duy nhất.',
+    ],
+    sections: [
+      {
+        heading: '1. Vì sao nối giữa 3 Tòa nhà hoặc Tòa nhà 5 tầng không thể kéo dây đồng dài?',
+        body: 'Nhiều người mới làm thường kéo 1 sợi dây mạng đồng Cat5e/Cat6 dài 150m từ phòng Giám hiệu sang dãy phòng học — kết quả là mạng rớt liên tục hoặc cháy Switch khi trời giông.',
+        bullets: [
+          'Giới hạn vật lý 100m (IEEE 802.3): quá 100 mét, tín hiệu điện trên lõi đồng suy hao nghiêm trọng gây mất gói tin.',
+          'Chống sét & Nhiễu điện từ (EMI): Cáp quang truyền bằng xung ánh sáng trong sợi thủy tinh nên không dẫn sét ngoài trời và không bị nhiễu khi đi cạnh dây điện thang máy.',
+          'Switch PoE từng tầng: Tại mỗi tầng tòa nhà đặt 1 tủ Switch PoE; chỉ cần 1 sợi Cat6 chạy lên trần là vừa truyền dữ liệu Gigabit vừa cấp nguồn 48V cho Wi-Fi AP & Camera.',
+        ],
+      },
+      {
+        heading: '2. Tách VLAN & Quy hoạch Subnet cho Trường học / Công ty',
+        bullets: [
+          'VLAN 10 (Quản trị / Giáo viên): 10.10.10.0/24 — chứa máy Kế toán, Server điểm, cho phép đi Internet & quản trị hệ thống.',
+          'VLAN 20 (Học sinh / Khách): 10.10.20.0/22 — chứa tới 1022 địa chỉ IP, chặn kết nối (ACL) không cho quét sang VLAN 10 và VLAN 30.',
+          'VLAN 30 (Camera & SmartTV): 10.10.30.0/24 — gom đầu ghi NVR và Camera tách biệt an toàn.',
+        ],
+        analogy: 'VLAN giống như chia nhiều làn đường có dải phân cách cứng ngay trên cùng một cây cầu: xe buýt Học sinh và xe chở tiền Kế toán không bao giờ đâm sang làn nhau.',
+      },
+    ],
+    realWorldExample: 'Một trường THPT hiện đại hoặc tòa nhà văn phòng 5 tầng luôn có Tủ mạng Trung tâm (Core Switch) đặt ở phòng Kỹ thuật/Hiệu bộ, tỏa các đường cáp quang trục về tủ Switch từng dãy nhà/tầng.',
+    codeExamples: [
+      {
+        language: 'python',
+        label: 'Topology JSON (Mẫu)',
+        filename: 'school_network_plan.json',
+        code: `{
+  "campus": "THPT-NetPath",
+  "wan": ["Viettel-FTTH-500M", "VNPT-Backup-300M"],
+  "vlans": [
+    { "id": 10, "name": "GIAO_VIEN", "subnet": "10.10.10.0/24", "acl": "allow-all" },
+    { "id": 20, "name": "HOC_SINH",  "subnet": "10.10.20.0/22", "acl": "internet-only" },
+    { "id": 30, "name": "CAMERA_IP", "subnet": "10.10.30.0/24", "acl": "nvr-only" }
+  ],
+  "backbone": "Fiber-OM3-10Gbps -> Core-L3-Switch -> Floor-PoE-Switches"
+}`,
+        lineNotes: [
+          { lines: '3', explanation: 'Chạy 2 đường Internet song song (Dual-WAN) tránh đứt mạng toàn trường khi 1 nhà mạng gặp sự cố.' },
+          { lines: '5-7', explanation: 'Chia dải /22 cho VLAN Học sinh (1022 IP) thay vì /24 (chỉ 254 IP) để đủ cho cả trường.' },
+          { lines: '9', explanation: 'Đường xương sống dùng cáp quang 10Gbps nối Core Switch xuống các Switch PoE tầng.' },
+        ],
+      },
+      {
+        language: 'javascript',
+        label: 'Switch VLAN CLI',
+        filename: 'switch_vlan_config.txt',
+        code: `! Tạo 3 VLAN trên Core/Access Switch
+vlan 10
+  name GIAO_VIEN
+vlan 20
+  name HOC_SINH
+vlan 30
+  name CAMERA_IP
+
+! Cổng Trunk (Cáp quang nối giữa Core & Tòa B) cho phép 3 VLAN đi qua
+interface GigabitEthernet0/1
+  switchport mode trunk
+  switchport trunk allowed vlan 10,20,30
+
+! Cổng cắm vào Phòng Tin học gán cứng VLAN 20 (Học sinh)
+interface range GigabitEthernet0/2 - 48
+  switchport mode access
+  switchport access vlan 20`,
+        lineNotes: [
+          { lines: '2-7', explanation: 'Khai báo ID và tên gợi nhớ cho từng VLAN trên thiết bị chuyển mạch.' },
+          { lines: '10-12', explanation: 'Cổng Trunk gắn nhãn 802.1Q để truyền đồng thời dữ liệu của cả 3 VLAN qua 1 sợi cáp quang.' },
+          { lines: '15-17', explanation: 'Cổng Access gắn cứng cho PC học sinh: chỉ nhận gói tin thuộc VLAN 20.' },
+        ],
+      },
+    ],
+    interactiveLab: 'topology-builder',
+    quizzes: [
+      {
+        id: 'thpt-4-q1',
+        question: 'Khoảng cách giữa Khu Hiệu bộ và Dãy Phòng Tin học là 180 mét ngoài sân trường. Loại dây nối nào đúng kỹ thuật nhất?',
+        options: [
+          'Dùng 1 sợi cáp đồng Cat5e dài 180m nối thẳng 2 tủ mạng',
+          'Dùng Cáp quang (Fiber Optic) + Module SFP nối 2 Switch',
+          'Dùng kích sóng Wi-Fi bắn xuyên sân trường',
+          'Dùng dây HDMI nối trực tiếp hai Switch',
+        ],
+        correctIndex: 1,
+        explanation: 'Cáp đồng vượt quá 100m sẽ suy hao mạnh và dễ dẫn sét; cáp quang truyền xa hàng km với băng thông hàng chục Gbps.',
+      },
+      {
+        id: 'thpt-4-q2',
+        question: 'Mục đích chính của Switch PoE (Power over Ethernet) trong tòa nhà nhiều tầng là gì?',
+        options: [
+          'Tăng dung lượng ổ cứng máy tính',
+          'Cấp đồng thời dữ liệu mạng và nguồn điện (cho Wi-Fi AP, Camera) chỉ trên 1 sợi cáp Cat6',
+          'Thay thế hoàn toàn chức năng của Firewall',
+          'Biến IPv4 thành địa chỉ IPv6',
+        ],
+        correctIndex: 1,
+        explanation: 'PoE giúp gắn Wi-Fi Access Point hoặc Camera lên trần mà không cần kéo thêm dây điện 220V phức tạp.',
+      },
+      {
+        id: 'thpt-4-q3',
+        question: 'Toàn trường có 600 thiết bị học sinh kết nối cùng lúc. Nếu cấp Subnet 192.168.1.0/24 có đủ địa chỉ IP không?',
+        options: [
+          'Dư rất nhiều vì /24 cấp được 2.000 IP',
+          'Không đủ, vì /24 chỉ có tối đa 254 IP khả dụng — nên mở rộng sang /22 (1022 IP) hoặc /21',
+          'Đủ nếu gắn thêm Switch 8 cổng',
+          'Không liên quan vì /24 chỉ dùng cho máy in',
+        ],
+        correctIndex: 1,
+        explanation: 'Một mạng /24 chỉ có 2^8 - 2 = 254 địa chỉ host khả dụng; với 600 máy bắt buộc dùng subnet lớn hơn như /22 (2^10 - 2 = 1022 host).',
       },
     ],
   },

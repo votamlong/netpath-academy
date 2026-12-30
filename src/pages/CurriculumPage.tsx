@@ -12,6 +12,7 @@ import SubnetCidrLab from '../components/labs/SubnetCidrLab';
 import HttpSandboxLab from '../components/labs/HttpSandboxLab';
 import DeviceMatchGame from '../components/labs/DeviceMatchGame';
 import CliDebugLab from '../components/labs/CliDebugLab';
+import NetworkDesignLab from '../components/labs/NetworkDesignLab';
 import type { LabType, LevelId } from '../types/curriculum';
 
 export function CurriculumPage() {
@@ -60,6 +61,8 @@ export function CurriculumPage() {
         return <DeviceMatchGame onLabComplete={onDone} />;
       case 'cli-debug':
         return <CliDebugLab onLabComplete={onDone} />;
+      case 'topology-builder':
+        return <NetworkDesignLab onLabComplete={onDone} />;
       default:
         return null;
     }
@@ -105,7 +108,7 @@ export function CurriculumPage() {
             </div>
 
             <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
-              {levelLessons.map((item) => {
+              {levelLessons.map((item, idx) => {
                 const isSelected = activeLesson?.id === item.id;
                 const done = completedLessons.includes(item.id);
                 const qScore = quizScores[item.id];
@@ -122,7 +125,7 @@ export function CurriculumPage() {
                   >
                     <div className="space-y-1">
                       <div className="text-[11px] font-mono font-semibold text-sky-500">
-                        Bài {item.order} • {item.durationMinutes} phút
+                        Bài {idx + 1} • {item.durationMinutes} phút
                       </div>
                       <div className="text-sm font-semibold text-slate-900 dark:text-white leading-snug">
                         {item.title}

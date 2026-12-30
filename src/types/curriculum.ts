@@ -6,7 +6,8 @@ export type LabType =
   | 'subnet-cidr'
   | 'http-sandbox'
   | 'device-match'
-  | 'cli-debug';
+  | 'cli-debug'
+  | 'topology-builder';
 
 export interface LevelInfo {
   id: LevelId;

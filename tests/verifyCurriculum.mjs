@@ -46,6 +46,7 @@ async function verifyCurriculumAndCidr() {
         path.resolve('src/data/levels.ts'),
         path.resolve('src/data/lessons.ts'),
         path.resolve('src/utils/cidr.ts'),
+        path.resolve('src/utils/networkTopology.ts'),
       ],
       outdir: tmpDir,
       bundle: true,
@@ -56,6 +57,12 @@ async function verifyCurriculumAndCidr() {
     const { LEVELS } = await import(pathToFileURL(path.join(tmpDir, 'data/levels.js')).href);
     const { LESSONS } = await import(pathToFileURL(path.join(tmpDir, 'data/lessons.js')).href);
     const { calculateSubnetCidr } = await import(pathToFileURL(path.join(tmpDir, 'utils/cidr.js')).href);
+    const {
+      TOPOLOGY_SCENARIOS,
+      getDefaultChoices,
+      getOptimalChoices,
+      gradeTopologyDesign,
+    } = await import(pathToFileURL(path.join(tmpDir, 'utils/networkTopology.js')).href);
 
     assert.equal(LEVELS.length, 5, 'Phải có đúng 5 cấp độ lộ trình');
     for (const lvl of LEVELS) {
@@ -92,6 +99,16 @@ async function verifyCurriculumAndCidr() {
     const bad = calculateSubnetCidr('999.1.1.1/24');
     assert.equal(bad.valid, false);
     console.log('[PASS] CIDR Calculator check: /24, /26, /32 and invalid IP verified.');
+
+    assert.equal(TOPOLOGY_SCENARIOS.length, 4, 'Phải có 4 kịch bản lắp mạng thực tế');
+    for (const sc of TOPOLOGY_SCENARIOS) {
+      const optimal = gradeTopologyDesign(sc.id, getOptimalChoices(sc));
+      assert.equal(optimal.score, 100, `Kịch bản ${sc.id} phương án chuẩn phải đạt 100/100`);
+      assert.equal(optimal.passed, true);
+      const suboptimal = gradeTopologyDesign(sc.id, getDefaultChoices(sc));
+      assert.ok(suboptimal.score < 75 && !suboptimal.passed, `Kịch bản ${sc.id} lựa chọn mặc định sai phải chưa đạt`);
+    }
+    console.log(`[PASS] Network Topology Designer check: ${TOPOLOGY_SCENARIOS.length} real-world scenarios auto-graded.`);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

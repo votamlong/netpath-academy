@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Calculator, CheckCircle2, Globe, Network, Puzzle, Send, Terminal } from 'lucide-react';
+import { Building2, Calculator, CheckCircle2, Globe, Network, Puzzle, Send, Terminal } from 'lucide-react';
 import { useProgress } from '../context/ProgressContext';
 import { LEVELS } from '../data/levels';
 import PacketJourneyLab from '../components/labs/PacketJourneyLab';
@@ -9,9 +9,11 @@ import SubnetCidrLab from '../components/labs/SubnetCidrLab';
 import HttpSandboxLab from '../components/labs/HttpSandboxLab';
 import DeviceMatchGame from '../components/labs/DeviceMatchGame';
 import CliDebugLab from '../components/labs/CliDebugLab';
+import NetworkDesignLab from '../components/labs/NetworkDesignLab';
 import type { LabType, LevelId } from '../types/curriculum';
 
 const LABS: { id: LabType; title: string; tag: string; icon: typeof Globe }[] = [
+  { id: 'topology-builder', title: 'Lắp mạng Phòng máy / Trường / Tòa nhà', tag: 'Thiết kế hạ tầng & Auto-Grader', icon: Building2 },
   { id: 'packet-journey', title: 'Packet Journey Simulator', tag: 'Client → Router → DNS → Server', icon: Send },
   { id: 'tcp-handshake', title: 'TCP 3-Way Handshake', tag: 'SYN / SYN-ACK / ACK & Loss', icon: Network },
   { id: 'subnet-cidr', title: 'Subnet & CIDR Calculator', tag: 'Tính dải IP, Netmask, Broadcast', icon: Calculator },
@@ -116,6 +118,7 @@ export function LabsPage() {
         {activeLab === 'http-sandbox' && <HttpSandboxLab onLabComplete={handleLabComplete} />}
         {activeLab === 'device-match' && <DeviceMatchGame onLabComplete={handleLabComplete} />}
         {activeLab === 'cli-debug' && <CliDebugLab onLabComplete={handleLabComplete} />}
+        {activeLab === 'topology-builder' && <NetworkDesignLab onLabComplete={handleLabComplete} />}
       </div>
     </div>
   );

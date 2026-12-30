@@ -19,6 +19,12 @@ import type { LabType } from '../types/curriculum';
 
 const LAB_CARDS: { id: LabType; title: string; badge: string; desc: string }[] = [
   {
+    id: 'topology-builder',
+    title: 'Lắp mạng Phòng máy / Trường / Tòa nhà',
+    badge: 'Lab Thực tế • Kiến trúc Mạng',
+    desc: 'Chọn thiết bị, đi dây Cat6/Cáp quang & chia VLAN cho phòng 40 máy, trường học 3 khu nhà, tòa nhà 5 tầng.',
+  },
+  {
     id: 'packet-journey',
     title: 'Packet Journey Simulator',
     badge: 'Lab 1 • Cơ bản → Senior',
@@ -35,12 +41,6 @@ const LAB_CARDS: { id: LabType; title: string; badge: string; desc: string }[] =
     title: 'Subnet & CIDR Calculator',
     badge: 'Lab 3 • Chia mạng IPv4',
     desc: 'Nhập IP/CIDR bất kỳ để tính tức thì Network, Broadcast, Netmask, dải Host và dãy nhị phân 32-bit.',
-  },
-  {
-    id: 'http-sandbox',
-    title: 'HTTP Request/Response Sandbox',
-    badge: 'Lab 4 • Web & API',
-    desc: 'Thử nghiệm GET, POST, PUT, DELETE với Bearer Auth, Request JSON và nhận mã trạng thái 200/201/401 thực tế.',
   },
 ];
 
@@ -112,7 +112,7 @@ export function HomePage() {
               <div className="text-xs text-slate-400 flex items-center gap-1.5">
                 <FlaskConical className="w-3.5 h-3.5 text-emerald-400" /> Phòng Lab đã chạy
               </div>
-              <div className="text-2xl font-bold text-emerald-400 mt-1">{labsCompleted.length} / 6</div>
+              <div className="text-2xl font-bold text-emerald-400 mt-1">{labsCompleted.length} / 7</div>
             </div>
           </div>
         </div>
@@ -233,7 +233,7 @@ export function HomePage() {
             </div>
 
             <div className="lg:col-span-7 grid gap-3">
-              {levelLessons.map((lesson) => {
+              {levelLessons.map((lesson, idx) => {
                 const done = completedLessons.includes(lesson.id);
                 return (
                   <Link
@@ -243,7 +243,7 @@ export function HomePage() {
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="font-mono font-semibold text-sky-500">Bài {lesson.order}</span>
+                        <span className="font-mono font-semibold text-sky-500">Bài {idx + 1}</span>
                         <span>• {lesson.durationMinutes} phút</span>
                         <span>• +{lesson.xpReward} XP</span>
                         {lesson.codeExamples && lesson.codeExamples.length > 0 && (
@@ -289,7 +289,7 @@ export function HomePage() {
             to="/phong-lab"
             className="text-sm font-semibold text-sky-500 hover:text-sky-400 inline-flex items-center gap-1"
           >
-            Xem toàn bộ 6 phòng Lab <ArrowRight className="w-4 h-4" />
+            Xem toàn bộ 7 phòng Lab <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
 

@@ -3,6 +3,7 @@ import { Download, KeyRound, RefreshCw, ShieldAlert, Users } from 'lucide-react'
 import { useProgress } from '../context/ProgressContext';
 import { netApi } from '../services/api';
 import { LEVELS } from '../data/levels';
+import { LESSONS } from '../data/lessons';
 import type { LevelId, UserProfile } from '../types/curriculum';
 
 export function TeacherPage() {
@@ -141,8 +142,8 @@ export function TeacherPage() {
                 <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">{item.fullName}</td>
                 <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300">{getLevelLabel(item.targetLevel)}</td>
                 <td className="px-4 py-3 font-bold text-amber-500">{item.xp} XP</td>
-                <td className="px-4 py-3">{item.completedLessons.length} / 15</td>
-                <td className="px-4 py-3">{item.labsCompleted.length} / 6</td>
+                <td className="px-4 py-3">{item.completedLessons.length} / {LESSONS.length}</td>
+                <td className="px-4 py-3">{item.labsCompleted.length} / 7</td>
                 <td className="px-4 py-3 text-right">
                   <button
                     type="button"
